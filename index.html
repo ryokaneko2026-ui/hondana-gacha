@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<!--
+=====================================================================
+本棚ガチャ【シンプル版】— 一ページ完結・単一ファイル（index.html として置くだけ）
+=====================================================================
+■ 使い方
+  1) このファイルを index.html にして Cloudflare Pages / Firebase Hosting / Vercel などに置く（ビルド不要）
+  2) <script id="books-data"> の JSON を自分の本に書き換える
+  3) CONFIG の運営者名・連絡先を書き換える
+
+■ 本データの項目
+  id        : 重複しない半角英数字
+  title     : 書名
+  author    : 著者
+  isbn      : ISBN-13（ハイフンなし）。書影を確実に出すため入力を強く推奨。不明なら ""
+  image     : （任意）自分で撮影/用意した画像のパス。あれば最優先で表示
+  comment   : 独自のおすすめコメント（自分の言葉で）
+  amazonUrl : アソシエイトのリンクURL
+
+■ 書影（画像）の取得順 — いずれもブラウザ上で表示するだけ（保存・加工なし）
+  1. image（自前画像）
+  2. openBD  https://cover.openbd.jp/{ISBN}.jpg   … 出版社許諾の書影を無料配信する公開API
+  3. Google Books API（キー不要）  ISBNで検索 → なければ「書名+著者」で検索し、サムネイルを表示
+  4. すべて失敗 → 背表紙風の表示
+  ※ Amazonの商品画像は、公式API以外での取得・直リンクが規約上不可のため使用しません。
+  ※ 「書名+著者」検索は別の本がヒットすることがあります。確実に出すには ISBN を入れてください。
+  ※ 各サービスの最新の利用条件は公開前に必ず確認してください。
+  ※ 画像を完全に消したい場合は CONFIG.showCovers = false
+
+■ アソシエイト表記
+  フッターとリンク直下に「Amazonのアソシエイトとして、適格販売により収入を得ています。」と
+  広告（PR）表記を配置済み。リンクは rel="sponsored noopener"。
+=====================================================================
+-->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本棚ガチャ｜今日の本を借りる</title>
+<meta name="description" content="ボタンを押して、本棚から今日の一冊を借りる。おすすめコメントと書影つき。">
+<meta property="og:title" content="本棚ガチャ｜今日の本を借りる">
+<meta property="og:description" content="ボタンを押して、本棚から今日の一冊を借りる。">
+<style>
+:root{--green:#1f3329; --green-3:#17261f; --paper:#f6efdd; --ink:#2b2218; --muted:#8a7d66; --brass:#c2a05a; --brass-d:#8d6f33; --red:#a23a2c; --line:#d8ccaa}
+*{box-sizing:border-box}
+body{
+  margin:0; min-height:100vh; display:flex; flex-direction:column; color:var(--paper); line-height:1.8;
+  font-family:"Hiragino Mincho ProN","Yu Mincho","游明朝","Noto Serif JP",serif;
+  background:radial-gradient(900px 420px at 50% -100px, rgba(194,160,90,.22), transparent 70%), var(--green);
+}
+a{color:var(--brass)}
+header{text-align:center; padding:34px 16px 6px}
+header h1{margin:0; font-size:1.6rem; letter-spacing:.18em}
+header p{margin:4px 0 0; font-size:.78rem; letter-spacing:.3em; color:var(--brass)}
+main{flex:1; width:100%; max-width:720px; margin:0 auto; padding:16px 16px 30px}
+.counter{text-align:center; margin:18px 0 8px}
+.btn{
+  font:inherit; cursor:pointer; border:0; border-radius:6px; padding:15px 38px; font-size:1.15rem; letter-spacing:.12em;
+  background:var(--brass); color:var(--ink); box-shadow:0 4px 0 var(--brass-d); text-decoration:none; display:inline-block;
+}
+.btn:hover{background:#d2b06a} .btn:active{transform:translateY(3px); box-shadow:0 1px 0 var(--brass-d)}
+.btn:disabled{opacity:.55; cursor:default}
+.btn.green{background:var(--green); color:var(--paper); box-shadow:0 4px 0 var(--green-3); font-size:1rem; padding:12px 26px}
+.btn.green:hover{background:#2a443a}
+.btn.ghost{background:transparent; color:var(--ink); border:1.5px solid var(--line); box-shadow:none; font-size:.9rem; padding:10px 20px}
+.lead{text-align:center; color:#c9d3c4; font-size:.92rem; margin:0}
+
+/* 引き出し */
+.drawer{position:relative; width:min(300px,100%); height:120px; margin:18px auto 0}
+.drawer .box{position:absolute; inset:28px 0 0 0; border-radius:6px; background:linear-gradient(#7b5636,#5a3c24); box-shadow:0 10px 24px rgba(0,0,0,.4)}
+.drawer .inside{position:absolute; left:10px; right:10px; top:16px; height:50px; background:#e8dcc0; border-radius:3px 3px 0 0}
+.drawer .inside i{position:absolute; inset:0; background:repeating-linear-gradient(90deg,#fbf5e3 0 6px,#e2d6b6 6px 7px); border-radius:3px 3px 0 0}
+.drawer .front{position:absolute; left:0; right:0; top:50px; height:70px; border-radius:6px; transform-origin:top center; background:linear-gradient(#8a6340,#6a4629); box-shadow:inset 0 2px 0 rgba(255,255,255,.18); transition:transform .7s cubic-bezier(.3,1.2,.4,1)}
+.drawer .plate{position:absolute; left:50%; top:12px; transform:translateX(-50%); background:#e9dcb8; color:var(--ink); padding:1px 18px; border:2px solid var(--brass); border-radius:3px; font-size:.8rem; letter-spacing:.12em; white-space:nowrap}
+.drawer .knob{position:absolute; left:50%; top:42px; width:40px; height:12px; transform:translateX(-50%); background:linear-gradient(var(--brass),var(--brass-d)); border-radius:6px}
+.drawer.open .front{transform:rotateX(-58deg) translateY(6px)}
+.drawer.shake{animation:shk .15s 6 alternate}
+@keyframes shk{from{transform:translateX(-3px)} to{transform:translateX(3px)}}
+
+/* 結果 */
+.card{
+  display:none; margin-top:22px; color:var(--ink); background:#fffaf0; border:1px solid var(--line); border-radius:6px; padding:20px 18px;
+  background-image:repeating-linear-gradient(transparent 0 29px, rgba(100,130,170,.14) 29px 30px);
+  box-shadow:0 10px 28px rgba(0,0,0,.35); position:relative;
+}
+.card.show{display:block; animation:flip .7s ease both}
+@keyframes flip{from{transform:perspective(1200px) rotateX(-80deg) translateY(30px); opacity:0} to{transform:none; opacity:1}}
+.body{display:grid; grid-template-columns:170px 1fr; gap:20px}
+@media (max-width:560px){.body{grid-template-columns:1fr} .cover{margin:0 auto}}
+.cover{width:170px; aspect-ratio:2/3}
+.cover img{width:100%; height:100%; object-fit:cover; display:block; border-radius:2px; box-shadow:4px 6px 14px rgba(0,0,0,.35); background:#e8dcc0}
+.ph{width:100%; height:100%; padding:14px 10px; display:flex; flex-direction:column; justify-content:space-between; text-align:center; color:#fff; background:linear-gradient(135deg,var(--c),rgba(0,0,0,.35)); box-shadow:4px 6px 14px rgba(0,0,0,.35); border-radius:2px; position:relative}
+.ph::before{content:""; position:absolute; left:8px; top:0; bottom:0; width:3px; background:rgba(255,255,255,.35)}
+.ph b{font-size:.95rem; line-height:1.4; margin:0 0 0 6px} .ph span{font-size:.72rem; opacity:.85; margin-left:6px}
+.credit{font-size:.68rem; color:var(--muted); text-align:center; margin-top:4px}
+.card h2{font-size:1.4rem; line-height:1.4; margin:0}
+.author{color:var(--muted); margin:2px 0 8px}
+.rec{margin:0; background:rgba(194,160,90,.16); border-left:4px solid var(--brass); padding:8px 14px; border-radius:0 4px 4px 0}
+.row{display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; align-items:center}
+.pr{font-size:.74rem; color:var(--muted); margin:10px 0 0}
+.url{font-size:.74rem; color:var(--muted); word-break:break-all; margin:8px 0 0}
+.url a{color:var(--muted)}
+footer{background:var(--green-3); color:#b8c4b4; font-size:.78rem; padding:18px 16px 30px; text-align:center}
+footer p{margin:.3em auto; max-width:720px} footer strong{color:var(--paper)}
+details{max-width:720px; margin:0 auto 6px; text-align:left}
+details summary{cursor:pointer; color:var(--brass); text-align:center}
+@media (prefers-reduced-motion: reduce){.drawer .front{transition:none}.drawer.shake{animation:none}.card.show{animation:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>本棚ガチャ</h1>
+  <p>THE BOOKSHELF LIBRARY</p>
+</header>
+
+<main>
+  <p class="lead">カード目録の引き出しから、今日の一冊を借りましょう。</p>
+
+  <div class="drawer" id="drawer" aria-hidden="true">
+    <div class="box"><div class="inside"><i></i></div></div>
+    <div class="front"><div class="plate">蔵書目録</div><div class="knob"></div></div>
+  </div>
+
+  <div class="counter"><button class="btn" id="btn">今日の本を借りる</button></div>
+
+  <article class="card" id="card" aria-live="polite"></article>
+</main>
+
+<footer>
+  <details>
+    <summary>このサイトについて・運営方針</summary>
+    <p>運営者が読んだ、または手元に置いている本から、今日の一冊をランダムに紹介する個人サイトです。紹介文は運営者個人の感想で、あらすじ等は自分の言葉でまとめています。書影は公開API（openBD、Google Books）からブラウザ上に表示しているだけで、当サイトに保存していません。画像の権利は各権利者に帰属します。</p>
+    <p>運営者：<span id="operator"></span>　連絡先：<span id="contact"></span></p>
+  </details>
+  <p><strong>Amazonのアソシエイトとして、適格販売により収入を得ています。</strong></p>
+  <p>【広告表記】本サイトのAmazonへのリンクはアフィリエイト広告（PR）を含みます。価格・在庫はAmazonでご確認ください。</p>
+  <p>書影：openBD / Google Books　／　Amazon および Amazon.co.jp は、Amazon.com, Inc. またはその関連会社の商標です。</p>
+  <p>各書籍・著者・出版社・Amazonとは関係のない個人運営の非公式サイトです。© <span id="year"></span> <span id="siteName"></span></p>
+</footer>
+
+<!-- ============ 本データ（ここを編集） ============
+     isbn は一部のみのサンプルです。手元の版のISBN-13に置き換えてください。
+     comment はサンプル文です。自分の言葉に差し替えてください。 -->
+<script id="books-data" type="application/json">
+[
+  { "id":"b001", "title":"吾輩は猫である", "author":"夏目漱石", "isbn":"9784101010014",
+    "comment":"猫の目を借りた人間観察がとにかく愉快です。肩の力を抜いて、教養くさい会話の可笑しさを味わいたい夜に。",
+    "amazonUrl":"https://www.amazon.co.jp/dp/4101010013?tag=mkk97-22" },
+  { "id":"b002", "title":"新編 銀河鉄道の夜", "author":"宮沢賢治", "isbn":"9784101092058",
+    "comment":"短いのに読後に長く残る一冊。夜の静かな時間に、声に出して読むとリズムの美しさがよく分かります。",
+    "amazonUrl":"https://www.amazon.co.jp/dp/4101092052?tag=mkk97-22" },
+  { "id":"b003", "title":"二十億光年の孤独", "author":"谷川俊太郎", "isbn":"9784087462685",
+    "comment":"詩集を一度も買ったことがない人の最初の一冊に。ことばが少ない分、自分の気持ちが入り込む余白があります。",
+    "amazonUrl":"https://www.amazon.co.jp/dp/4087462684?tag=mkk97-22" },
+  { "id":"b004", "title":"嫌われる勇気", "author":"岸見一郎・古賀史健", "isbn":"9784478025819",
+    "comment":"対話形式で読みやすく、反発を覚える箇所も含めて考えさせられます。人間関係に疲れた時に。",
+    "amazonUrl":"https://www.amazon.co.jp/dp/4478025819?tag=mkk97-22" },
+  { "id":"b005", "title":"影響力の武器", "author":"ロバート・B・チャルディーニ", "isbn":"9784414304299",
+    "comment":"売る側だけでなく、買う側が自衛のために読んでも発見が多い本。文章を書いて売る人にも示唆があります。",
+    "amazonUrl":"https://www.amazon.co.jp/dp/4414304296?tag=mkk97-22" },
+  { "id":"b006", "title":"リーダブルコード", "author":"Dustin Boswell・Trevor Foucher", "isbn":"9784873115658",
+    "comment":"コードを書き始めた人からレビューをする人まで長く使える一冊。半年後の自分が読み手になる、という視点が身につきます。",
+    "amazonUrl":"https://www.amazon.co.jp/dp/4873115655?tag=mkk97-22" },
+  { "id":"b007", "title":"宇宙兄弟（1）", "author":"小山宙哉", "isbn":"9784063726749",
+    "comment":"夢をあきらめかけた大人にそっと効く漫画。行き詰まった時に、登場人物の言葉が背中を押してくれます。",
+    "amazonUrl":"https://www.amazon.co.jp/dp/4063726746?tag=mkk97-22" },
+  { "id":"b008", "title":"夜と霧", "author":"ヴィクトール・E・フランクル", "isbn":"9784622039709",
+    "comment":"重いテーマですが、「それでも意味を見出す」というメッセージは日常の苦しさにも届きます。落ち着いて向き合える時間に。",
+    "amazonUrl":"https://www.amazon.co.jp/dp/4622039702?tag=mkk97-22" }
+]
+</script>
+
+<script>
+const CONFIG = {
+  siteName: "本棚ガチャ",
+  operator: "お得速報",
+  contact: "X @mkk97_t",
+  showCovers: true,
+  amazonLabel: "Amazonで見る（PR）"
+};
+const BOOKS = JSON.parse(document.getElementById("books-data").textContent);
+const $ = s => document.querySelector(s);
+const PALETTE = ["#8b2e2e","#2f4f6f","#3d5a3d","#8a6a2a","#5a3d6b","#2e5a5a","#7a4a2a","#444b57"];
+const colorOf = s => { let h=0; for(const c of s) h=(h*31+c.charCodeAt(0))>>>0; return PALETTE[h%PALETTE.length]; };
+function el(tag, attrs={}, ...kids){
+  const e = document.createElement(tag);
+  for(const [k,v] of Object.entries(attrs)){
+    if(k==="class") e.className=v; else if(k==="text") e.textContent=v; else e.setAttribute(k,v);
+  }
+  kids.flat().forEach(k=>k!=null && e.append(k)); return e;
+}
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- 書影の取得: image → openBD → Google Books → 背表紙風 ---------- */
+const gbCache = {};
+function loadImg(url){
+  return new Promise(res=>{
+    const i = new Image(); i.referrerPolicy = "no-referrer";
+    i.onload = ()=> res(i.naturalWidth>1 ? url : null);   // 1x1の空画像は失敗扱い
+    i.onerror = ()=> res(null);
+    i.src = url;
+  });
+}
+async function googleBooksThumb(b){
+  const key = b.id; if(key in gbCache) return gbCache[key];
+  const queries = [];
+  if(b.isbn) queries.push("isbn:"+b.isbn);
+  queries.push(`intitle:${b.title} inauthor:${b.author.split(/[・,、]/)[0]}`);
+  for(const q of queries){
+    try{
+      const r = await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=3&q="+encodeURIComponent(q));
+      if(!r.ok) continue;
+      const j = await r.json();
+      for(const it of (j.items||[])){
+        const l = it.volumeInfo && it.volumeInfo.imageLinks;
+        const u = l && (l.thumbnail || l.smallThumbnail);
+        if(u){ const url = u.replace(/^http:/,"https:").replace("&edge=curl",""); const ok = await loadImg(url); if(ok){ return gbCache[key]={url:ok, src:"Google Books"}; } }
+      }
+    }catch(e){}
+  }
+  return gbCache[key] = null;
+}
+async function resolveCover(b){
+  if(!CONFIG.showCovers) return null;
+  if(b.image){ const ok = await loadImg(b.image); if(ok) return {url:ok, src:null}; }
+  if(b.isbn){ const ok = await loadImg(`https://cover.openbd.jp/${encodeURIComponent(b.isbn)}.jpg`); if(ok) return {url:ok, src:"openBD"}; }
+  return await googleBooksThumb(b);
+}
+function placeholder(b){
+  const d = el("div",{class:"ph"}, el("span",{text:"BOOK"}), el("b",{text:b.title}), el("span",{text:b.author}));
+  d.style.setProperty("--c", colorOf(b.id+b.title)); return d;
+}
+
+/* ---------- 抽選・表示 ---------- */
+let last = null, busy = false;
+const card = $("#card"), drawer = $("#drawer"), btn = $("#btn");
+
+function pick(){
+  if(BOOKS.length===1) return BOOKS[0];
+  let b; do{ b = BOOKS[Math.floor(Math.random()*BOOKS.length)]; }while(last && b.id===last);
+  return b;
+}
+async function show(b){
+  const coverBox = el("div",{class:"cover"}, placeholder(b));   // まず背表紙風を出し、画像が取れたら差し替え
+  const credit = el("div",{class:"credit"});
+  card.replaceChildren(
+    el("div",{class:"body"},
+      el("div",{}, coverBox, credit),
+      el("div",{},
+        el("h2",{text:b.title}),
+        el("p",{class:"author",text:b.author}),
+        el("p",{class:"rec",text:b.comment}),
+        el("div",{class:"row"},
+          el("a",{class:"btn green",href:b.amazonUrl,target:"_blank",rel:"sponsored noopener noreferrer",text:CONFIG.amazonLabel}),
+          el("button",{class:"btn ghost",type:"button",text:"もう一度借りる",onclick:draw})
+        ),
+        el("p",{class:"url"}, "購入ページ： ", el("a",{href:b.amazonUrl,target:"_blank",rel:"sponsored noopener noreferrer",text:b.amazonUrl})),
+        el("p",{class:"pr",text:"※ 広告（PR）：Amazonアフィリエイトリンクを含みます。Amazonのアソシエイトとして、適格販売により収入を得ています。価格・在庫はAmazonでご確認ください。"})
+      )));
+  card.classList.remove("show"); void card.offsetWidth; card.classList.add("show");
+  card.scrollIntoView({behavior: reduced?"auto":"smooth", block:"nearest"});
+  const c = await resolveCover(b);
+  if(c && last===b.id){
+    const img = el("img",{src:c.url, alt:`『${b.title}』の書影`, referrerpolicy:"no-referrer"});
+    coverBox.replaceChildren(img);
+    if(c.src) credit.textContent = "書影: "+c.src;
+  }
+}
+function draw(){
+  if(busy) return; busy = true; btn.disabled = true; card.classList.remove("show");
+  const b = pick(); last = b.id;
+  const done = ()=>{ show(b); btn.textContent="もう一度借りる"; btn.disabled=false; busy=false; };
+  if(reduced){ done(); return; }
+  drawer.classList.remove("open"); drawer.classList.add("shake");
+  setTimeout(()=>{ drawer.classList.remove("shake"); drawer.classList.add("open");
+    setTimeout(()=>{ done(); setTimeout(()=>drawer.classList.remove("open"),700); }, 700);
+  }, 900);
+}
+btn.addEventListener("click", draw);
+$("#operator").textContent = CONFIG.operator; $("#contact").textContent = CONFIG.contact;
+$("#siteName").textContent = CONFIG.siteName; $("#year").textContent = new Date().getFullYear();
+</script>
+</body>
+</html>
